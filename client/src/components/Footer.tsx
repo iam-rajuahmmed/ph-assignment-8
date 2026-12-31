@@ -111,7 +111,7 @@ export default function Footer() {
                 </a>
               </li>
               <li>
-                <a href="/api" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 font-medium transition-colors">
+                <a href={process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 font-medium transition-colors">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   Live Server API (JSON)
                 </a>

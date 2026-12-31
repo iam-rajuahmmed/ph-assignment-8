@@ -106,7 +106,7 @@ export default function Navbar() {
           <div className="hidden md:flex items-center gap-3">
             {/* Live API Status Pill */}
             <a
-              href="/api"
+              href={process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}
               target="_blank"
               rel="noopener noreferrer"
               title="View Live Server API Status & JSON endpoints"
@@ -279,7 +279,7 @@ export default function Navbar() {
           })}
 
           <a
-            href="/api"
+            href={process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => setMobileMenuOpen(false)}
