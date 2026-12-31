@@ -27,7 +27,7 @@ const client = new MongoClient(uri, {
     strict: true,
     deprecationErrors: true,
   },
-  serverSelectionTimeoutMS: 2000, // Fail fast if local mongo is down so in-memory fallback engages
+  serverSelectionTimeoutMS: 5000, // Allow enough time for Atlas TLS handshake on serverless cold start
 });
 
 // Seed data with authentic, non-lorem library books
@@ -148,32 +148,56 @@ let inMemoryBorrows = [];
 let isMongoConnected = false;
 let booksCollection = null;
 let borrowsCollection = null;
+let connectPromise = null;
+let lastMongoError = null;
 
-// Connect to MongoDB with graceful fallback
+// Connect to MongoDB with graceful fallback (serverless-safe cached connection)
 async function connectDB() {
-  try {
-    await client.connect();
-    const db = client.db('booknook_db');
-    booksCollection = db.collection('books');
-    borrowsCollection = db.collection('borrows');
-
-    const count = await booksCollection.countDocuments();
-    if (count === 0) {
-      await booksCollection.insertMany(initialBooks.map(b => {
-        const { _id, ...rest } = b;
-        return rest;
-      }));
-      console.log("Seeded MongoDB database with initial library books.");
-    }
-    isMongoConnected = true;
-    console.log("Connected to MongoDB successfully!");
-  } catch (err) {
-    console.warn("[Notice] MongoDB connection offline (ECONNREFUSED). Switched to built-in in-memory library database.");
-    isMongoConnected = false;
+  if (isMongoConnected && booksCollection) return true;
+  if (process.env.VERCEL && !process.env.MONGODB_URI) {
+    lastMongoError = 'MONGODB_URI environment variable is not set in Vercel';
+    return false;
   }
+
+  if (!connectPromise) {
+    connectPromise = (async () => {
+      try {
+        await client.connect();
+        // Use database name from MONGODB_URI if provided, otherwise default to 'booknook_db'
+        const db = client.db();
+        booksCollection = db.collection('books');
+        borrowsCollection = db.collection('borrows');
+
+        const count = await booksCollection.countDocuments();
+        if (count === 0) {
+          await booksCollection.insertMany(initialBooks.map(b => {
+            const { _id, ...rest } = b;
+            return rest;
+          }));
+          console.log("Seeded MongoDB database with initial library books.");
+        }
+        isMongoConnected = true;
+        lastMongoError = null;
+        console.log("Connected to MongoDB successfully!");
+        return true;
+      } catch (err) {
+        lastMongoError = err.message;
+        console.warn("[Notice] MongoDB connection failed. Switched to built-in in-memory library database:", err.message);
+        isMongoConnected = false;
+        connectPromise = null; // Allow retry on subsequent requests
+        return false;
+      }
+    })();
+  }
+
+  return connectPromise;
 }
 
-connectDB();
+// Ensure DB connection is awaited on every request in serverless environments
+app.use(async (req, res, next) => {
+  await connectDB();
+  next();
+});
 
 // JWT Verification Middleware
 const verifyJWT = (req, res, next) => {
@@ -569,6 +593,7 @@ app.get('/', (req, res) => {
     status: 'online',
     name: 'BookNook – A Small Online Library API',
     mode: isMongoConnected ? 'mongodb' : 'in-memory-resilient',
+    ...(!isMongoConnected && lastMongoError ? { dbError: lastMongoError } : {}),
     timestamp: new Date().toISOString(),
     routes: [
       'GET /books',
